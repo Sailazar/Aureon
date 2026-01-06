@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enhanced Particle Character Game</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #1a1a2e;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+        }
+        canvas {
+            background: linear-gradient(135deg, #16213e 0%, #0f3460 50%, #533483 100%);
+            border: 2px solid #444;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+        }
+        .ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 14px;
+            backdrop-filter: blur(10px);
+            min-width: 200px;
+        }
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: white;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 12px;
+            backdrop-filter: blur(10px);
+            max-width: 250px;
+        }
+        .speed-boost {
+            color: #ff6b6b;
+            font-weight: bold;
+        }
+        .trail-mode {
+            color: #4ecdc4;
+            font-weight: bold;
+        }
+        .effect-active {
+            color: #ffd93d;
+            font-weight: bold;
+        }
+        .explosion-active {
+            color: #ff4757;
+            font-weight: bold;
+        }
+        .gravity-active {
+            color: #a55eea;
+            font-weight: bold;
+        }
+        .freeze-active {
+            color: #74b9ff;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="ui">
+        <div>Position: <span id="position">400, 300</span></div>
+        <div>Speed: <span id="speed">Normal</span></div>
+        <div>Particles: <span id="particleCount">150</span></div>
+        <div>Effect: <span id="currentEffect">None</span></div>
+        <div>Energy: <span id="energy">100%</span></div>
+    </div>
+    
+    <div class="controls">
+        <div><strong>Movement:</strong></div>
+        <div>Arrow Keys / WASD - Move</div>
+        <div>Shift - Speed Boost</div>
+        <div>R - Reset Position</div>
+        <div><strong>Effects:</strong></div>
+        <div>Space - Trail Mode</div>
+        <div>E - Explosion Effect</div>
+        <div>G - Gravity Well</div>
+        <div>F - Freeze Effect</div>
+        <div>C - Color Burst</div>
+        <div>V - Vortex Mode</div>
+        <div>B - Pulse Wave</div>
+        <div>1-5 - Particle Count</div>
+    </div>
+    
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Set canvas size to full screen
+        canvas.width = window.innerWidth - 50;
+        canvas.height = window.innerHeight - 50;
+        
+        // Game state
+        let animationId;
+        let time = 0;
+        let particles = [];
+        let keys = {};
+        let trailMode = false;
+        let explosionEffect = false;
+        let gravityWell = false;
+        let freezeEffect = false;
+        let colorBurst = false;
+        let vortexMode = false;
+        let pulseWave = false;
+        let explosionParticles = [];
+        let energy = 100;
+        let energyRegenRate = 0.5;
+        
+        // UI elements
+        const positionSpan = document.getElementById('position');
+        const speedSpan = document.getElementById('speed');
+        const particleCountSpan = document.getElementById('particleCount');
+        const currentEffectSpan = document.getElementById('currentEffect');
+        const energySpan = document.getElementById('energy');
+        
+        // Character properties
+        const character = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            baseSpeed: 3,
+            boostSpeed: 6,
+            currentSpeed: 3,
+            size: 80,
+            particleCount: 150
+        };
+        
+        // Effect timers
+        let effectTimers = {
+            explosion: 0,
+            gravity: 0,
+            freeze: 0,
+            colorBurst: 0,
+            vortex: 0,
+            pulse: 0
+        };
+        
+        class Particle {
+            constructor(index, total, centerX, centerY) {
+                this.centerX = centerX;
+                this.centerY = centerY;
+                this.index = index;
+                
+                // Create spiral/radial distribution
+                const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+                this.angle = index * goldenAngle;
+                this.radius = Math.sqrt(index / total) * character.size;
+                
+                // Add randomness for organic feel
+                this.baseRadius = this.radius;
+                this.radiusOffset = Math.random() * 8;
+                this.angleOffset = Math.random() * 0.2;
+                
+                // Size based on distance from center
+                this.baseSize = Math.max(0.5, 4 - (this.radius / 20));
+                this.size = this.baseSize;
+                
+                // Opacity based on distance
+                this.baseOpacity = Math.max(0.2, 1 - (this.radius / (character.size * 1.2)));
+                this.opacity = this.baseOpacity;
+                
+                // Animation properties
+                this.phase = Math.random() * Math.PI * 2;
+                this.frequency = 0.03 + Math.random() * 0.02;
+                
+                // Color variation
+                this.hue = (index / total) * 360;
+                this.saturation = 70 + Math.random() * 30;
+                this.lightness = 50 + Math.random() * 30;
+                
+                // Effect properties
+                this.explosionVelX = 0;
+                this.explosionVelY = 0;
+                this.gravityX = 0;
+                this.gravityY = 0;
+                this.frozen = false;
+            }
+            
+            update(time, centerX, centerY) {
+                this.centerX = centerX;
+                this.centerY = centerY;
+                
+                // Freeze effect
+                if (freezeEffect && !this.frozen) {
+                    this.frozen = true;
+                    this.frozenTime = time;
+                }
+                if (!freezeEffect) {
+                    this.frozen = false;
+                }
+                
+                if (this.frozen) {
+                    // Frozen particles stay in place with slight shimmer
+                    const shimmer = Math.sin(time * 0.1 + this.phase) * 0.1;
+                    this.opacity = this.baseOpacity * 0.5 + shimmer;
+                    return;
+                }
+                
+                // Explosion effect
+                if (explosionEffect && effectTimers.explosion < 60) {
+                    if (effectTimers.explosion === 1) {
+                        const angle = Math.random() * Math.PI * 2;
+                        const force = 5 + Math.random() * 10;
+                        this.explosionVelX = Math.cos(angle) * force;
+                        this.explosionVelY = Math.sin(angle) * force;
+                    }
+                    this.explosionVelX *= 0.95;
+                    this.explosionVelY *= 0.95;
+                }
+                
+                // Gravity well effect
+                if (gravityWell) {
+                    const mouseX = character.x;
+                    const mouseY = character.y;
+                    const dx = mouseX - this.x;
+                    const dy = mouseY - this.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    const force = Math.min(2, 100 / (distance + 1));
+                    this.gravityX = dx * force * 0.02;
+                    this.gravityY = dy * force * 0.02;
+                }
+                
+                // Vortex mode
+                let vortexRadius = this.radius;
+                if (vortexMode) {
+                    const vortexStrength = Math.sin(time * 0.05) * 0.3;
+                    this.angleOffset += vortexStrength;
+                    vortexRadius *= 1 + Math.sin(time * 0.08 + this.phase) * 0.3;
+                }
+                
+                // Pulse wave effect
+                if (pulseWave) {
+                    const pulsePhase = (time * 0.1) % (Math.PI * 2);
+                    const pulseDistance = Math.abs(Math.sin(pulsePhase + this.index * 0.1));
+                    vortexRadius *= 1 + pulseDistance * 0.5;
+                    this.size = this.baseSize * (1 + pulseDistance * 0.8);
+                }
+                
+                // Animate radius with wave effect
+                const wave = Math.sin(time * this.frequency + this.phase) * 8;
+                this.radius = Math.max(2, vortexRadius + wave + this.radiusOffset);
+                
+                // Animate size (if not affected by pulse)
+                if (!pulseWave) {
+                    const sizeWave = Math.sin(time * 0.04 + this.phase) * 1;
+                    this.size = Math.max(0.3, this.baseSize + sizeWave);
+                }
+                
+                // Animate opacity
+                this.opacity = this.baseOpacity + Math.sin(time * 0.03 + this.phase) * 0.2;
+                this.opacity = Math.max(0.1, Math.min(1, this.opacity));
+                
+                // Add rotation to the pattern
+                const rotationSpeed = time * 0.02;
+                const currentAngle = this.angle + this.angleOffset + rotationSpeed;
+                
+                // Calculate position
+                this.x = this.centerX + Math.cos(currentAngle) * this.radius;
+                this.y = this.centerY + Math.sin(currentAngle) * this.radius;
+                
+                // Apply effects
+                if (explosionEffect && effectTimers.explosion < 60) {
+                    this.x += this.explosionVelX;
+                    this.y += this.explosionVelY;
+                }
+                
+                if (gravityWell) {
+                    this.x += this.gravityX;
+                    this.y += this.gravityY;
+                }
+                
+                // Color burst effect
+                if (colorBurst) {
+                    this.hue = (this.hue + 5) % 360;
+                }
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                ctx.globalAlpha = this.opacity;
+                
+                // Color effects
+                let currentHue = this.hue + time * 0.5;
+                let currentSaturation = this.saturation;
+                let currentLightness = this.lightness;
+                
+                if (colorBurst) {
+                    currentHue = (currentHue + time * 3) % 360;
+                    currentSaturation = 100;
+                    currentLightness = 60 + Math.sin(time * 0.1 + this.phase) * 20;
+                }
+                
+                if (freezeEffect) {
+                    currentHue = 200; // Blue tint
+                    currentSaturation = 80;
+                    currentLightness = 70;
+                }
+                
+                if (explosionEffect && effectTimers.explosion < 30) {
+                    currentHue = 0; // Red
+                    currentSaturation = 100;
+                    currentLightness = 50 + Math.random() * 30;
+                }
+                
+                // Use HSL for dynamic colors
+                ctx.fillStyle = `hsl(${currentHue}, ${currentSaturation}%, ${currentLightness}%)`;
+                
+                // Add glow effect
+                ctx.shadowColor = ctx.fillStyle;
+                ctx.shadowBlur = this.size * 2;
+                
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+        
+        class ExplosionParticle {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 20;
+                this.vy = (Math.random() - 0.5) * 20;
+                this.life = 30;
+                this.maxLife = 30;
+                this.size = 2 + Math.random() * 4;
+            }
+            
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vx *= 0.98;
+                this.vy *= 0.98;
+                this.life--;
+            }
+            
+            draw(ctx) {
+                const alpha = this.life / this.maxLife;
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = `hsl(${Math.random() * 60}, 100%, 50%)`;
+                ctx.shadowColor = ctx.fillStyle;
+                ctx.shadowBlur = 10;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+        
+        function initParticles() {
+            particles = [];
+            for (let i = 0; i < character.particleCount; i++) {
+                particles.push(new Particle(i, character.particleCount, character.x, character.y));
+            }
+        }
+        
+        function activateEffect(effect, energyCost = 20) {
+            if (energy < energyCost) return false;
+            
+            energy -= energyCost;
+            effectTimers[effect] = 0;
+            
+            switch(effect) {
+                case 'explosion':
+                    explosionEffect = true;
+                    for (let i = 0; i < 20; i++) {
+                        explosionParticles.push(new ExplosionParticle(
+                            character.x + (Math.random() - 0.5) * 100,
+                            character.y + (Math.random() - 0.5) * 100
+                        ));
+                    }
+                    setTimeout(() => explosionEffect = false, 1000);
+                    break;
+                case 'gravity':
+                    gravityWell = !gravityWell;
+                    break;
+                case 'freeze':
+                    freezeEffect = !freezeEffect;
+                    break;
+                case 'colorBurst':
+                    colorBurst = !colorBurst;
+                    break;
+                case 'vortex':
+                    vortexMode = !vortexMode;
+                    break;
+                case 'pulse':
+                    pulseWave = !pulseWave;
+                    break;
+            }
+            return true;
+        }
+        
+        function handleInput() {
+            let moved = false;
+            const speed = keys['Shift'] ? character.boostSpeed : character.baseSpeed;
+            character.currentSpeed = speed;
+            
+            // Handle movement
+            if (keys['ArrowUp'] || keys['KeyW']) {
+                if (character.y - character.size > 0) {
+                    character.y -= speed;
+                    moved = true;
+                }
+            }
+            if (keys['ArrowDown'] || keys['KeyS']) {
+                if (character.y + character.size < canvas.height) {
+                    character.y += speed;
+                    moved = true;
+                }
+            }
+            if (keys['ArrowLeft'] || keys['KeyA']) {
+                if (character.x - character.size > 0) {
+                    character.x -= speed;
+                    moved = true;
+                }
+            }
+            if (keys['ArrowRight'] || keys['KeyD']) {
+                if (character.x + character.size < canvas.width) {
+                    character.x += speed;
+                    moved = true;
+                }
+            }
+            
+            // Add movement effect
+            if (moved && keys['Shift']) {
+                time += 0.3;
+                energy -= 0.1; // Speed boost costs energy
+            }
+            
+            // Regenerate energy
+            energy = Math.min(100, energy + energyRegenRate);
+        }
+        
+        function updateUI() {
+            positionSpan.textContent = `${Math.round(character.x)}, ${Math.round(character.y)}`;
+            
+            if (keys['Shift']) {
+                speedSpan.innerHTML = '<span class="speed-boost">Boosted!</span>';
+            } else {
+                speedSpan.textContent = 'Normal';
+            }
+            
+            particleCountSpan.textContent = character.particleCount;
+            energySpan.textContent = `${Math.round(energy)}%`;
+            
+            // Update current effects
+            let activeEffects = [];
+            if (trailMode) activeEffects.push('<span class="trail-mode">Trail</span>');
+            if (explosionEffect) activeEffects.push('<span class="explosion-active">Explosion</span>');
+            if (gravityWell) activeEffects.push('<span class="gravity-active">Gravity</span>');
+            if (freezeEffect) activeEffects.push('<span class="freeze-active">Freeze</span>');
+            if (colorBurst) activeEffects.push('<span class="effect-active">Color Burst</span>');
+            if (vortexMode) activeEffects.push('<span class="effect-active">Vortex</span>');
+            if (pulseWave) activeEffects.push('<span class="effect-active">Pulse</span>');
+            
+            currentEffectSpan.innerHTML = activeEffects.length > 0 ? activeEffects.join(', ') : 'None';
+        }
+        
+        function animate() {
+            // Handle input
+            handleInput();
+            
+            // Update effect timers
+            Object.keys(effectTimers).forEach(key => {
+                effectTimers[key]++;
+            });
+            
+            // Clear canvas with trail effect or full clear
+            if (trailMode) {
+                ctx.fillStyle = 'rgba(26, 26, 46, 0.1)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            } else {
+                ctx.fillStyle = 'rgba(26, 26, 46, 0.8)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+            
+            // Update and draw explosion particles
+            explosionParticles = explosionParticles.filter(particle => {
+                particle.update();
+                particle.draw(ctx);
+                return particle.life > 0;
+            });
+            
+            // Update and draw particles
+            particles.forEach(particle => {
+                particle.update(time, character.x, character.y);
+                particle.draw(ctx);
+            });
+            
+            // Draw character center
+            ctx.save();
+            let centerColor = 'rgba(255, 255, 255, 0.8)';
+            if (explosionEffect) centerColor = 'rgba(255, 100, 100, 1)';
+            if (gravityWell) centerColor = 'rgba(168, 94, 234, 1)';
+            if (freezeEffect) centerColor = 'rgba(116, 185, 255, 1)';
+            
+            ctx.fillStyle = centerColor;
+            ctx.shadowColor = centerColor;
+            ctx.shadowBlur = 15;
+            ctx.beginPath();
+            ctx.arc(character.x, character.y, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+            
+            // Update UI
+            updateUI();
+            
+            time += 0.8;
+            animationId = requestAnimationFrame(animate);
+        }
+        
+        // Event listeners
+        document.addEventListener('keydown', (e) => {
+            if (keys[e.code]) return; // Prevent key repeat
+            keys[e.code] = true;
+            
+            // Special commands
+            switch(e.code) {
+                case 'Space':
+                    e.preventDefault();
+                    trailMode = !trailMode;
+                    break;
+                case 'KeyR':
+                    character.x = canvas.width / 2;
+                    character.y = canvas.height / 2;
+                    break;
+                case 'KeyE':
+                    activateEffect('explosion', 25);
+                    break;
+                case 'KeyG':
+                    activateEffect('gravity', 15);
+                    break;
+                case 'KeyF':
+                    activateEffect('freeze', 20);
+                    break;
+                case 'KeyC':
+                    activateEffect('colorBurst', 10);
+                    break;
+                case 'KeyV':
+                    activateEffect('vortex', 15);
+                    break;
+                case 'KeyB':
+                    activateEffect('pulse', 15);
+                    break;
+                case 'Digit1':
+                    character.particleCount = 50;
+                    initParticles();
+                    break;
+                case 'Digit2':
+                    character.particleCount = 100;
+                    initParticles();
+                    break;
+                case 'Digit3':
+                    character.particleCount = 150;
+                    initParticles();
+                    break;
+                case 'Digit4':
+                    character.particleCount = 200;
+                    initParticles();
+                    break;
+                case 'Digit5':
+                    character.particleCount = 300;
+                    initParticles();
+                    break;
+            }
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+        
+        // Mouse interaction
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            
+            // Move character to clicked position
+            character.x = Math.max(character.size, Math.min(canvas.width - character.size, mouseX));
+            character.y = Math.max(character.size, Math.min(canvas.height - character.size, mouseY));
+            
+            // Trigger explosion at click location
+            activateEffect('explosion', 10);
+        });
+        
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth - 50;
+            canvas.height = window.innerHeight - 50;
+            
+            // Keep character in bounds
+            character.x = Math.min(character.x, canvas.width - character.size);
+            character.y = Math.min(character.y, canvas.height - character.size);
+        });
+        
+        // Initialize and start
+        initParticles();
+        animate();
+        
+        // Prevent default arrow key behavior
+        window.addEventListener('keydown', (e) => {
+            if(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+                e.preventDefault();
+            }
+        });
+    </script>
+</body>
+</html>
